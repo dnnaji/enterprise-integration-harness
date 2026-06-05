@@ -1,0 +1,13 @@
+.DS_Store
+target/
+.ballerina/
+*.log
+.env
+.env.*
+!.env.example
+Config.toml
+!**/tests/Config.toml
+*.secret.toml
+.worktrees
+__pycache__/
+*.pyc

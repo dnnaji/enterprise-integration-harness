@@ -1,0 +1,3 @@
+[[platform.java11.dependency]]
+path = "libs/driver.jar"
+modules = ["sample"]
