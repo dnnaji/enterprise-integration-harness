@@ -28,6 +28,7 @@ def load_tool(path: pathlib.Path, module_name: str):
 
 check = load_tool(ROOT / "tools" / "check.py", "harness_check")
 check_harness = load_tool(ROOT / "tools" / "check-harness.py", "harness_check_harness")
+scan = load_tool(ROOT / "tools" / "scan.py", "harness_scan")
 
 
 class HarnessSensorTests(unittest.TestCase):
@@ -69,6 +70,74 @@ class HarnessSensorTests(unittest.TestCase):
         with redirect_stdout(stdout):
             check.run_ballerina_package_checks()
         self.assertIn("blank template: no Ballerina packages yet; package + scan checks skipped", stdout.getvalue())
+
+    def test_default_tmp_root_uses_system_temp_selection(self) -> None:
+        self.assertEqual(pathlib.Path("system-temp"), check.default_tmp_root(lambda: "system-temp"))
+
+    def test_resolve_command_uses_path_resolved_shim_when_available(self) -> None:
+        self.assertEqual("C:/Ballerina/bin/bal.bat", check.resolve_command("bal", lambda command: "C:/Ballerina/bin/bal.bat"))
+        self.assertEqual("bal", check.resolve_command("bal", lambda command: None))
+
+    def test_shell_syntax_check_skips_only_on_windows_without_bash(self) -> None:
+        self.assertIsNone(check.shell_syntax_bash_path(bash_path=None, platform_name="nt", find_bash=lambda: None))
+        self.assertEqual("/usr/bin/bash", check.shell_syntax_bash_path(bash_path="/usr/bin/bash", platform_name="nt"))
+        with self.assertRaises(check.CheckFailure):
+            check.shell_syntax_bash_path(bash_path=None, platform_name="posix", find_bash=lambda: None)
+
+    def test_shell_syntax_check_skips_wrappers_on_windows_without_bash(self) -> None:
+        tools_dir = self.tmp / "tools"
+        tools_dir.mkdir()
+        (tools_dir / "check.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            check.check_shell_script_syntax(platform_name="nt", find_bash=lambda: None)
+        self.assertIn("shell wrapper syntax check skipped", stdout.getvalue())
+
+    def test_scan_package_discovery_finds_integration_and_example_packages(self) -> None:
+        integration = self.package(root_name="integrations", slug="orders")
+        example = self.package(root_name="examples", slug="demo")
+        self.assertEqual(
+            [example / "Ballerina.toml", integration / "Ballerina.toml"],
+            scan.package_manifests(self.tmp),
+        )
+
+    def test_default_scan_cache_root_uses_system_temp_without_tmpdir(self) -> None:
+        self.assertEqual(
+            pathlib.Path("system-temp") / "ballerina-integration-harness-scan",
+            scan.default_scan_cache_root({}, lambda: "system-temp"),
+        )
+        self.assertEqual(
+            pathlib.Path("custom-scan-root"),
+            scan.default_scan_cache_root({"HARNESS_SCAN_ROOT": "custom-scan-root"}, lambda: "system-temp"),
+        )
+
+    def test_scan_packages_blocks_and_demotes_scan_findings(self) -> None:
+        self.package()
+        cache_root = self.tmp / "scan-cache"
+        bad_report = ROOT / "tools" / "fixtures" / "scan" / "bad" / "scan_results.json"
+
+        old_run = scan.run
+        old_demoted = scan.DEMOTED_SCAN_RULES
+
+        def fake_scan_run(_args, cwd) -> None:
+            report = cache_root / cwd.name / "report" / "scan_results.json"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(bad_report.read_text(encoding="utf-8"), encoding="utf-8")
+
+        try:
+            scan.run = fake_scan_run
+            scan.DEMOTED_SCAN_RULES = set()
+            stderr = io.StringIO()
+            with redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+                scan.scan_packages(self.tmp, cache_root)
+            self.assertEqual(1, raised.exception.code)
+            self.assertIn("bal scan strict static analysis findings", stderr.getvalue())
+
+            scan.DEMOTED_SCAN_RULES = {"ballerina:3"}
+            scan.scan_packages(self.tmp, cache_root)
+        finally:
+            scan.run = old_run
+            scan.DEMOTED_SCAN_RULES = old_demoted
 
     def test_scan_report_parsing_accepts_empty_report(self) -> None:
         report = ROOT / "tools" / "fixtures" / "scan" / "good" / "scan_results.json"

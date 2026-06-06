@@ -11,22 +11,35 @@ Ballerina tests as the executable source of truth. A README scenario proof can
 use Given/When/Then wording when it clarifies the flow, but `.feature`/Gherkin
 files are optional contracts for human reviewers, not the default harness layer.
 
-The repo gate is:
+The repo gate on macOS/Linux is:
 
 ```sh
 ./tools/check.sh
 ```
 
-The shell wrapper runs `tools/check.py`, which enforces the mechanical rules
-where practical, including public contract tests for services, adapter tests for
-HTTP clients and connectors, cache tests, state tests, core raw-JSON boundary
-checks, committed TOML secret hygiene, README `Concept Model`/`Validate`/
-`Scenario Proof`/`Risk Review` checks, Risk Review required-label checks,
-Scenario Proof test-name checks, production `checkpanic` rejection,
-configurable listener port checks, adapter header and depth checks, connector
-leakage checks, public contract seam checks, state lifecycle checks, GET
-side-effect checks, strict `bal scan` static analysis, harness-native lint
-checks, and tracked-file mutation detection.
+The same authoritative Python gate can be run directly, which is the native
+Windows path:
+
+```powershell
+py -3 tools/check.py
+```
+
+PowerShell is not required by the harness logic; it is only one way to launch
+Python on Windows. The gate requires Python, Git, Ballerina, and any required
+`bal scan` tooling on `PATH`. Unix shell wrapper syntax is checked when `bash`
+is available; on native Windows without Bash, that wrapper-only check is skipped
+with an explicit message.
+
+`tools/check.py` enforces the mechanical rules where practical, including public
+contract tests for services, adapter tests for HTTP clients and connectors,
+cache tests, state tests, core raw-JSON boundary checks, committed TOML secret
+hygiene, README `Concept Model`/`Validate`/`Scenario Proof`/`Risk Review`
+checks, Risk Review required-label checks, Scenario Proof test-name checks,
+production `checkpanic` rejection, configurable listener port checks, adapter
+header and depth checks, connector leakage checks, public contract seam checks,
+state lifecycle checks, GET side-effect checks, strict `bal scan` static
+analysis, harness-native lint checks, shell wrapper syntax when Bash is
+available, and tracked-file mutation detection.
 
 The blank template is allowed to pass with no packages. Once at least one
 runnable Ballerina package exists under `integrations/` or `examples/`, the gate
@@ -41,6 +54,8 @@ python3 tools/test-harness.py
 python3 tools/test-harness-lint.py
 ```
 
+On Windows, substitute `py -3` for `python3`.
+
 Run harness-native lint directly when changing one package. Direct runs print
 findings without failing; `./tools/check.sh` runs the same lint with `--gate`
 and fails on hard-error findings:
@@ -49,13 +64,22 @@ and fails on hard-error findings:
 python3 tools/harness_lint.py integrations/<integration-slug>
 ```
 
+On Windows:
+
+```powershell
+py -3 tools/harness_lint.py integrations/<integration-slug>
+```
+
 Run static analysis separately when useful:
 
 ```sh
-./tools/scan.sh
+python3 tools/scan.py
 ```
 
-`bal scan` is a strict blocking gate in `./tools/check.sh`: all scan rules block
+On Windows, use `py -3 tools/scan.py`. The `./tools/scan.sh` wrapper remains for
+macOS/Linux users and delegates to the Python scan entrypoint.
+
+`bal scan` is a strict blocking sensor in the repo gate: all scan rules block
 by default. Rule demotion is allowed only by adding the rule id to
 `DEMOTED_SCAN_RULES` in `tools/check.py` with a comment explaining the noisy
 rule and the follow-up criteria.

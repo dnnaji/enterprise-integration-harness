@@ -107,7 +107,8 @@ tools/
   harness_lint.py               # secret-literal, platform-dep, suppression rules
   harness_text.py               # comment/string stripping shared by checks
   ballerina_lint_compat.py      # advisory ballerina-lint-style scanner (not gated)
-  scan.sh                       # bal scan convenience wrapper
+  scan.py                       # bal scan-all entrypoint (cross-platform)
+  scan.sh                       # Unix wrapper delegating to scan.py
   test-harness.py               # self-tests for check.py sensors
   test-harness-lint.py          # self-tests for harness_lint.py
   test-ballerina-lint-compat.py # self-tests for the compat scanner
@@ -124,16 +125,27 @@ The gate allows the blank template state. Once packages exist under
 suite: harness self-tests, package format/build/test, strict `bal scan` static
 analysis, the architectural guardrails, harness-native lint, package README /
 scenario-proof / risk-review and committed-TOML secret-hygiene checks,
-shell-script syntax, and a hermetic tracked-file mutation check. `./tools/check.sh`
-prints the authoritative sensor list as a bill of health.
+shell-wrapper syntax when Bash is available, and a hermetic tracked-file
+mutation check. `./tools/check.sh` prints the authoritative sensor list as a
+bill of health on macOS/Linux.
 
 ## Validate
 
-Run the repo gate:
+Run the repo gate on macOS/Linux:
 
 ```sh
 ./tools/check.sh
 ```
+
+Run the same Python gate directly on Windows:
+
+```powershell
+py -3 tools/check.py
+```
+
+PowerShell is not required by the harness logic; it is only one shell that can
+launch Python. Native Windows validation requires Python, Git, Ballerina, and
+any required `bal scan` tooling on `PATH`.
 
 Run one package directly after creating an integration:
 
@@ -145,10 +157,11 @@ bal test
 ```
 
 Use the same package commands under `examples/<example-slug>` for optional
-example packages. Run `bal scan --target-dir <temp-dir>` (or `./tools/scan.sh` to
-scan every package) or `./tools/check.sh` before handoff; all `bal scan` findings
-block unless their rule id is added to `DEMOTED_SCAN_RULES` in `tools/check.py`
-(by convention, with a comment giving the reason).
+example packages. Run `bal scan --target-dir <temp-dir>`, `python3 tools/scan.py`,
+or `./tools/scan.sh` to scan every package on macOS/Linux. On Windows, use
+`py -3 tools/scan.py`. All `bal scan` findings block unless their rule id is
+added to `DEMOTED_SCAN_RULES` in `tools/check.py` (by convention, with a comment
+giving the reason).
 
 ## Documentation map
 

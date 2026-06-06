@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Callable
 import hashlib
 import json
 import os
@@ -15,7 +16,6 @@ import tempfile
 
 SCRIPT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 ROOT = pathlib.Path(os.environ.get("HARNESS_ROOT", SCRIPT_ROOT)).resolve()
-TMP_ROOT = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
 TOOLS_ROOT = SCRIPT_ROOT / "tools"
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
@@ -61,6 +61,15 @@ def fail(message: str) -> None:
     raise CheckFailure(message)
 
 
+def default_tmp_root(
+    gettempdir: Callable[[], str] = tempfile.gettempdir,
+) -> pathlib.Path:
+    return pathlib.Path(gettempdir())
+
+
+TMP_ROOT = default_tmp_root()
+
+
 def relative(path: pathlib.Path) -> str:
     try:
         return str(path.relative_to(ROOT))
@@ -72,9 +81,14 @@ def command_text(args: list[str]) -> str:
     return " ".join(args)
 
 
+def resolve_command(command: str, find_command: Callable[[str], str | None] = shutil.which) -> str:
+    return find_command(command) or command
+
+
 def run(args: list[str], cwd: pathlib.Path = ROOT) -> None:
+    resolved_args = [resolve_command(args[0]), *args[1:]]
     try:
-        subprocess.run(args, cwd=cwd, check=True)
+        subprocess.run(resolved_args, cwd=cwd, check=True)
     except FileNotFoundError:
         fail(f"required command not found: {args[0]}")
     except subprocess.CalledProcessError as error:
@@ -83,8 +97,9 @@ def run(args: list[str], cwd: pathlib.Path = ROOT) -> None:
 
 
 def run_capture(args: list[str], cwd: pathlib.Path = ROOT) -> bytes:
+    resolved_args = [resolve_command(args[0]), *args[1:]]
     try:
-        result = subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+        result = subprocess.run(resolved_args, cwd=cwd, check=True, capture_output=True)
     except FileNotFoundError:
         fail(f"required command not found: {args[0]}")
     except subprocess.CalledProcessError as error:
@@ -235,12 +250,38 @@ def run_ballerina_package_checks() -> None:
                 fail(f"{relative(package_dir)}: bal scan strict static analysis findings:\n{details}")
 
 
-def check_shell_script_syntax() -> None:
+def check_shell_script_syntax(
+    bash_path: str | None = None,
+    platform_name: str = os.name,
+    find_bash: Callable[[], str | None] = lambda: shutil.which("bash"),
+) -> None:
     tools_dir = ROOT / "tools"
     if not tools_dir.is_dir():
         return
-    for script in sorted(tools_dir.glob("*.sh")):
-        run(["bash", "-n", str(script)])
+    scripts = sorted(tools_dir.glob("*.sh"))
+    if not scripts:
+        return
+
+    bash = shell_syntax_bash_path(bash_path=bash_path, platform_name=platform_name, find_bash=find_bash)
+    if bash is None:
+        print("bash not found on Windows; shell wrapper syntax check skipped")
+        return
+
+    for script in scripts:
+        run([bash, "-n", str(script)])
+
+
+def shell_syntax_bash_path(
+    bash_path: str | None = None,
+    platform_name: str = os.name,
+    find_bash: Callable[[], str | None] = lambda: shutil.which("bash"),
+) -> str | None:
+    resolved = bash_path if bash_path is not None else find_bash()
+    if resolved is not None:
+        return resolved
+    if platform_name == "nt":
+        return None
+    fail("required command not found: bash")
 
 
 def run_harness_lint() -> None:
@@ -577,7 +618,8 @@ def print_bill_of_health() -> None:
     print("Sensors: harness self-tests, package format/build/test, README proof, TOML secret hygiene,")
     print("         state/adapter/service tests, typed core boundary, connector leakage, listener ports,")
     print("         adapter headers/depth, GET side effects, public seams, state lifecycle, checkpanic,")
-    print("         bal scan strict static analysis, harness-native lint, shell syntax, mutation check")
+    print("         bal scan strict static analysis, harness-native lint, shell syntax when available,")
+    print("         mutation check")
 
 
 def main() -> None:
