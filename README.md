@@ -24,6 +24,11 @@ behavior are proven in Ballerina.
 - **Architecture:** [`ARCHITECTURE.md`](ARCHITECTURE.md) explains why the package
   is shaped this way.
 
+## Requirements
+
+This harness is developed and validated on macOS. Linux should work for the
+local validation loop. For Windows compatibility tweaks, see the Windows branch.
+
 ## Why this exists
 
 The harness makes integration design concrete enough for agents and engineers to
